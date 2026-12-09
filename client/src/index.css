@@ -16,6 +16,28 @@
   --color-warn: #8a5a12;
   --color-warn-soft: #f6ecd9;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* "white" is the surface colour. In dark mode it becomes a dark surface, so every
+     bg-white / border-white / glass panel follows the theme without per-page changes. */
+  --color-white: #ffffff;
+}
+
+/* Dark theme: soft, low-contrast-glare colours (no pure black, no pure white text). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-white: #1c272b;          /* surfaces, cards */
+  --color-paper: #11191c;          /* page background */
+  --color-surface: #1c272b;
+  --color-ink: #e3ebe9;
+  --color-muted: #9fb0b3;
+  --color-line: #33444a;
+  --color-accent: #7fc6c0;         /* lighter teal; text on it uses --color-white (dark) */
+  --color-accent-soft: #1f3a3b;
+  --color-danger: #f0958b;
+  --color-danger-soft: #3a2222;
+  --color-ok: #8fd0a5;
+  --color-ok-soft: #1d3326;
+  --color-warn: #e8c27a;
+  --color-warn-soft: #3a2f1a;
 }
 
 body {
@@ -31,18 +53,30 @@ body {
     radial-gradient(40rem 30rem at 50% 100%, rgba(150, 190, 170, 0.22), transparent 60%);
   background-attachment: fixed;
 }
+:root[data-theme="dark"] body {
+  background-image:
+    radial-gradient(40rem 30rem at 10% 0%, rgba(127, 198, 192, 0.10), transparent 60%),
+    radial-gradient(36rem 28rem at 95% 15%, rgba(120, 140, 200, 0.10), transparent 60%),
+    radial-gradient(40rem 30rem at 50% 100%, rgba(110, 170, 140, 0.08), transparent 60%);
+}
+
+/* Gentle hover/colour changes only; nothing moves for people who asked for less motion. */
+a, button, .glass { transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
 
 /* Glass surfaces */
 .glass {
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: color-mix(in srgb, var(--color-white) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-white) 75%, transparent);
   box-shadow: 0 8px 32px rgba(30, 42, 50, 0.08);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   backdrop-filter: blur(16px) saturate(140%);
 }
 .glass-bar {
-  background: rgba(255, 255, 255, 0.6);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+  background: color-mix(in srgb, var(--color-white) 60%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-white) 75%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   backdrop-filter: blur(14px) saturate(140%);
 }
@@ -57,11 +91,14 @@ body {
 
 /* Form fields: clear edge + soft lift so they stand out from the glass card */
 .field {
-  background: #ffffff;
-  border: 1px solid rgba(44, 107, 111, 0.35);
+  background: var(--color-white);
+  color: var(--color-ink);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
   box-shadow: 0 1px 2px rgba(30, 42, 50, 0.06), 0 4px 12px rgba(44, 107, 111, 0.10);
 }
-.field:hover { border-color: rgba(44, 107, 111, 0.55); }
+.field:hover { border-color: color-mix(in srgb, var(--color-accent) 55%, transparent); }
+:root[data-theme="dark"] .glass { box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35); border-color: color-mix(in srgb, var(--color-line) 70%, transparent); }
+:root[data-theme="dark"] .glass-bar { border-bottom-color: var(--color-line); }
 .field:focus {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px rgba(44, 107, 111, 0.18), 0 4px 12px rgba(44, 107, 111, 0.12);
