@@ -1,0 +1,762 @@
+openapi: 3.0.3
+info:
+  title: NeuroConnect API
+  version: "2.0.0"
+  description: NeuroConnect platform API — auth, mentor matching, messaging, moderation, profile and admin endpoints.
+
+servers:
+  - url: http://localhost:4000/api
+
+tags:
+  - name: Auth
+  - name: Users
+  - name: Mentors
+  - name: Connections
+  - name: Messages
+  - name: Reports
+  - name: Moderation
+  - name: Admin
+  - name: Profile
+  - name: Communication
+
+paths:
+  /auth/register:
+    post:
+      summary: Register a new account
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, display_name, age_confirmed]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 72 }
+                display_name: { type: string, minLength: 2, maxLength: 50 }
+                mobile_number:
+                  type: string
+                  description: "03XXXXXXXXX or +923XXXXXXXXX. Stored normalized as +923XXXXXXXXX. Optional, unique."
+                role: { type: string, enum: [mentee, mentor], default: mentee }
+                age_confirmed:
+                  type: boolean
+                  enum: [true]
+                  description: User confirms they are 18 or older (must be true)
+      responses:
+        "201":
+          description: Account created. `otp_sent` is false if the email could not be sent (request a new code).
+        "400":
+          description: Validation error (including age_confirmed not true, or an invalid mobile number)
+        "409":
+          description: Email or mobile number already registered
+        "429":
+          description: Too many requests
+
+  /auth/verify-otp:
+    post:
+      summary: Verify email with a 6-digit OTP
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        "200":
+          description: Email verified, session cookie set
+        "400":
+          description: Invalid or expired OTP (also returned for unknown emails). A code is burned after 5 wrong attempts.
+        "429":
+          description: Too many requests
+
+  /auth/resend-otp:
+    post:
+      summary: Resend a verification OTP
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: OTP resent if the account exists and is unverified (at most one code per 60 seconds)
+        "429":
+          description: Too many requests
+
+  /auth/login:
+    post:
+      summary: Log in with email and password
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Logged in, session cookie set
+        "401":
+          description: Invalid email or password
+        "403":
+          description: >
+            Account suspended or deactivated, OR email not verified. For an unverified
+            account the body contains `code: EMAIL_NOT_VERIFIED` and a new OTP is sent.
+        "429":
+          description: Too many failed login attempts (10 per 15 minutes)
+
+  /auth/forgot-password:
+    post:
+      summary: Request a password-reset OTP
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: Reset OTP sent if an active account matches
+
+  /auth/reset-password:
+    post:
+      summary: Reset password using an OTP
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, new_password]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+                new_password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "200":
+          description: Password updated. All existing sessions for the account are invalidated.
+        "400":
+          description: Invalid reset request or OTP
+        "429":
+          description: Too many requests
+
+  /auth/logout:
+    post:
+      summary: Log out and destroy the session
+      tags: [Auth]
+      security: []
+      responses:
+        "200":
+          description: Logged out
+
+  /auth/me:
+    get:
+      summary: Get the currently logged-in user's profile
+      tags: [Users]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current user object (includes mentor_profile if applicable)
+        "401":
+          description: Not authenticated
+
+  /profile:
+    get:
+      summary: Get your own profile
+      tags: [Profile]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "{ profile: { user_id, display_name, email, role, mobile_number, bio?, expertise_summary? } } (bio/expertise only present for mentors)"
+        "401":
+          description: Not authenticated
+        "403":
+          description: Email not verified
+    patch:
+      summary: Update your own profile
+      tags: [Profile]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: At least one field required. bio/expertise_summary are mentor-only.
+              properties:
+                display_name: { type: string, minLength: 2, maxLength: 50 }
+                bio: { type: string }
+                expertise_summary: { type: string }
+      responses:
+        "200":
+          description: Profile updated, returns the updated profile
+        "400":
+          description: No fields provided, or validation error
+        "403":
+          description: A non-mentor tried to set bio/expertise_summary
+        "404":
+          description: Profile (or mentor profile) not found
+
+  /profile/change-password:
+    post:
+      summary: Change your own password
+      tags: [Profile]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        "200":
+          description: Password changed. All other sessions are invalidated; this device stays logged in. Rate-limited.
+        "400":
+          description: Current password incorrect, or new password same as current, or validation error
+        "429":
+          description: Too many attempts
+
+  /me/communication:
+    get:
+      summary: Get your communication preferences
+      tags: [Communication]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "{ communication: { contact, reply_time, note? } | null }"
+        "404":
+          description: User not found
+    put:
+      summary: Replace your communication preferences
+      tags: [Communication]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contact, reply_time]
+              properties:
+                contact: { type: string, enum: [text_only, text_or_voice, any] }
+                reply_time: { type: string, enum: [same_day, one_to_two_days, within_week] }
+                note: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Preferences saved, returns the saved object
+        "400":
+          description: Validation error (unknown enum value, note over 200 chars)
+
+  /mentors:
+    get:
+      summary: Search approved mentors (mentees only)
+      tags: [Mentors]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+          description: Free-text match against bio, expertise, or mentor name
+        - name: expertise
+          in: query
+          schema: { type: string }
+          description: Case-insensitive match against expertise_summary
+        - name: available
+          in: query
+          schema: { type: boolean }
+          description: Only mentors with fewer than 3 accepted mentees
+        - name: sort
+          in: query
+          schema: { type: string, enum: [availability, name, newest] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: "{ mentors, page, limit, total } — total counts after filtering"
+        "400":
+          description: Invalid query parameters (e.g. unknown sort value)
+        "403":
+          description: Caller is not a mentee
+
+  /mentors/apply:
+    post:
+      summary: Apply to become a mentor
+      tags: [Mentors]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bio, expertise_summary]
+              properties:
+                bio: { type: string, minLength: 20 }
+                expertise_summary: { type: string, minLength: 10 }
+                verification_doc_key:
+                  type: string
+                  description: Optional. Must start with verification/<your-user-id>/ — get this from POST /mentors/verification-doc
+      responses:
+        "200":
+          description: Application submitted, verification_status set to pending
+        "400":
+          description: Validation error, or a verification_doc_key that doesn't belong to this user
+        "403":
+          description: Caller did not register as a mentor
+
+  /mentors/verification-doc:
+    post:
+      summary: Upload a mentor verification document
+      tags: [Mentors]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: PDF, JPEG, or PNG, up to 5MB
+      responses:
+        "201":
+          description: File stored. Returns a key to pass as verification_doc_key on POST /mentors/apply.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: string
+                    example: verification/9/1700000000-doc.pdf
+        "400":
+          description: No file, wrong MIME type, or file over 5MB
+        "403":
+          description: Caller is not a mentor
+
+  /mentors/suggested:
+    get:
+      summary: Ranked mentor suggestions (mentees only)
+      tags: [Mentors]
+      security:
+        - sessionCookie: []
+      description: Approved, under-capacity mentors the mentee doesn't already have a pending/accepted match with, least-loaded first.
+      responses:
+        "200":
+          description: "{ suggested: [{ ...mentor, active_mentee_count, reason }] }"
+        "403":
+          description: Caller is not a mentee
+
+  /mentors/connect:
+    post:
+      summary: Send a connection request to a mentor
+      tags: [Connections]
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mentor_user_id]
+              properties:
+                mentor_user_id: { type: integer }
+      responses:
+        "201":
+          description: Request created with status pending
+        "404":
+          description: No approved, active mentor with that id
+        "409":
+          description: Mentor at full capacity (3 accepted mentees), or a pending/accepted match already exists between this pair
+        "403":
+          description: Caller is not a mentee
+
+  /mentors/connections:
+    get:
+      summary: List your connection requests, sent and received
+      tags: [Connections]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "{ sent: [...], received: [...] } — sent has mentee's outgoing requests, received has mentor's incoming ones"
+
+  /mentors/connections/{matchId}/respond:
+    patch:
+      summary: Accept or decline a received connection request (mentor only)
+      tags: [Connections]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [accepted, declined] }
+      responses:
+        "200":
+          description: Updated match returned
+        "403":
+          description: Caller's mentor profile is not approved, or caller is not a mentor
+        "404":
+          description: Match not found, or caller is not its mentor
+        "409":
+          description: Request already answered (double-click safe)
+
+  /mentors/connections/{matchId}/end:
+    patch:
+      summary: End an accepted connection (either party)
+      tags: [Connections]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Connection status set to ended, audit entry written. The mentor's capacity slot frees up (ended matches don't count toward the cap).
+        "404":
+          description: No such connection involving the caller
+        "409":
+          description: Connection is not currently accepted (already ended, still pending, etc.)
+
+  /mentors/connections/{matchId}:
+    delete:
+      summary: Cancel a pending connection request (mentee only, their own)
+      tags: [Connections]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Request cancelled
+        "409":
+          description: Request is not the caller's own, or is no longer pending (already answered)
+
+  /matches/{matchId}/messages:
+    post:
+      summary: Send a message in an accepted match
+      tags: [Messages]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        "201":
+          description: Message created
+        "400":
+          description: Invalid match id, or content empty/over 2000 chars/only whitespace
+        "403":
+          description: Match is not currently accepted
+        "404":
+          description: Match not found, or caller is not a participant
+    get:
+      summary: Read messages in an accepted or ended match (paginated)
+      tags: [Messages]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+        - name: before
+          in: query
+          schema: { type: integer }
+          description: Return messages older than this message id
+      responses:
+        "200":
+          description: "{ messages: [...oldest-first], next_before: number | null }. Hidden messages are never returned."
+        "400":
+          description: Invalid match id, limit, or before value
+        "403":
+          description: Match has never been accepted (e.g. still pending or was declined)
+        "404":
+          description: Match not found, or caller is not a participant
+
+  /messages/{messageId}/report:
+    post:
+      summary: Report a message (chat participants only)
+      tags: [Reports]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        "201":
+          description: Report created with status open
+        "400":
+          description: Invalid reason, or reporting your own message
+        "404":
+          description: Message not found, hidden, or caller is not a participant in its match (not revealed to non-participants)
+        "409":
+          description: Caller already has an open/under-review report on this message
+
+  /moderation/reports:
+    get:
+      summary: List reports (moderator/admin only)
+      tags: [Moderation]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, under_review, resolved, dismissed] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: "{ reports, page, limit, total, totalPages }, newest first"
+        "400":
+          description: Unknown status value
+        "403":
+          description: Caller is not a moderator or admin
+
+  /moderation/reports/{reportId}:
+    get:
+      summary: Get one report in detail (moderator/admin only)
+      tags: [Moderation]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Full report with message, sender, match id, and other_reports_count for the same message
+        "404":
+          description: Report not found
+    patch:
+      summary: Resolve or dismiss a report (moderator/admin only)
+      tags: [Moderation]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [resolve, dismiss] }
+      responses:
+        "200":
+          description: Report updated, audit entry written
+        "404":
+          description: Report not found
+        "409":
+          description: Report already resolved or dismissed
+
+  /moderation/messages/{messageId}/hide:
+    post:
+      summary: Hide a reported message (moderator/admin only)
+      tags: [Moderation]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Message hidden, audit entry written
+        "400":
+          description: Message has no report (only reported messages can be hidden)
+        "404":
+          description: Message not found
+        "409":
+          description: Message already hidden
+
+  /moderation/users/{userId}/suspend:
+    post:
+      summary: Suspend a user and log them out everywhere (moderator/admin only)
+      tags: [Moderation]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: User suspended, all sessions invalidated, audit entry written
+        "403":
+          description: Caller tried to suspend themself, or tried to suspend an admin/moderator account
+        "404":
+          description: User not found
+        "409":
+          description: User already suspended
+
+  /admin/mentors:
+    get:
+      summary: List mentor applications (admin/moderator only)
+      tags: [Admin]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, approved, rejected] }
+      responses:
+        "200":
+          description: "{ applications: [...] } with reviewer info included"
+        "400":
+          description: Unknown status value
+
+  /admin/mentors/{profileId}/review:
+    patch:
+      summary: Approve or reject a mentor application (admin/moderator only)
+      tags: [Admin]
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: profileId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+                  description: Required when decision is "rejected"
+      responses:
+        "200":
+          description: Application decided, audit entry written
+        "400":
+          description: Validation error (e.g. missing reason on rejection)
+        "403":
+          description: Reviewer tried to review their own application
+        "404":
+          description: Mentor profile not found
+        "409":
+          description: Application already reviewed
+
+  /admin/audit-logs:
+    get:
+      summary: List the 100 most recent audit log entries (admin only)
+      tags: [Admin]
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: "{ logs: [...] }, newest first, with actor info included"
+        "403":
+          description: Caller is not an admin
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: connect.sid

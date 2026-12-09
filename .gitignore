@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vscode/
+coverage/
+.vercel/
+
+server/uploads/
+cookies.txt
+qa-tests/test-results/
+qa-tests/playwright-report/
