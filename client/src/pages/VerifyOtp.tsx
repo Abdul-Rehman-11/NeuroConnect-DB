@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError, post } from '../api'
 import { homeFor, useAuth } from '../auth'
-import { Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
+import { BackButton, Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
 
 const COOLDOWN_SECONDS = 60 // the server allows one new code per 60 seconds
 
@@ -75,7 +75,8 @@ export default function VerifyOtp() {
   const canSubmit = code.length === 6 && /^\S+@\S+\.\S+$/.test(cleanEmail) && !submitting
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-4 py-10">
+      <div><BackButton /></div>
       <Card className="w-full">
         <h1 className="text-2xl font-semibold">Verify your email</h1>
         <p className="mb-6 mt-1 text-sm text-muted">

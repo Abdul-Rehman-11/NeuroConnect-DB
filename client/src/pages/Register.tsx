@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { post } from '../api'
 import { homeFor, useAuth } from '../auth'
-import { Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
+import { BackButton, Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
 
 // Roles a person can choose when registering.
 type Role = 'mentee' | 'mentor'
@@ -89,7 +89,8 @@ export default function Register() {
   const type = show ? 'text' : 'password'
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-lg items-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-lg flex-col justify-center px-4 py-10">
+      <div><BackButton /></div>
       <Card className="w-full">
         <h1 className="text-2xl font-semibold">Create your account</h1>
         <p className="mb-6 mt-1 text-sm text-muted">Join NeuroConnect. It takes about a minute.</p>

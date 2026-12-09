@@ -1,4 +1,5 @@
 import type React from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
 
 // Button with three looks: primary (main action), secondary and danger.
@@ -48,16 +49,39 @@ export function Spinner({ label = 'Loading...' }: { label?: string }) {
   return <p role="status" className="py-8 text-center text-muted">{label}</p>
 }
 
-/** Page wrapper: title, optional one-line description and buttons on the right, then content. */
-export function Page({ title, subtitle, actions, wide, children }: {
+/** "← Back" to the previous page. Hidden when this page was opened directly (nothing to go back to). */
+export function BackButton({ label = 'Back' }: { label?: string }) {
+  const navigate = useNavigate()
+  // React Router keeps the position in this tab's history as history.state.idx (0 = first page).
+  const canGoBack = ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0
+  if (!canGoBack) return null
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(-1)}
+      className="mb-4 inline-flex items-center gap-1.5 rounded-lg py-1 pr-2 text-sm font-medium text-muted hover:text-accent"
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 15l-5-5 5-5" />
+      </svg>
+      {label}
+    </button>
+  )
+}
+
+/** Page wrapper: back button, title, optional one-line description and buttons on the right, then content. */
+export function Page({ title, subtitle, actions, wide, back = true, children }: {
   title: string
   subtitle?: ReactNode
   actions?: ReactNode
   wide?: boolean
+  /** Show the "← Back" button above the title (pages with their own back link turn it off). */
+  back?: boolean
   children?: ReactNode
 }) {
   return (
     <main className={`mx-auto px-4 py-8 sm:py-10 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
+      {back && <BackButton />}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>

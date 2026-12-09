@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api'
 import { homeFor, useAuth } from '../auth'
-import { Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
+import { BackButton, Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
 
 // Login page: signs the user in and sends them to the home page for their role.
 export default function Login() {
@@ -42,7 +42,8 @@ export default function Login() {
   }
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-4 py-10">
+      <div><BackButton /></div>
       <Card className="w-full">
         <h1 className="text-2xl font-semibold">Welcome back</h1>
         <p className="mb-6 mt-1 text-sm text-muted">Log in to continue to NeuroConnect.</p>

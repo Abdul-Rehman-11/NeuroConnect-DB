@@ -164,4 +164,4 @@ describe('S15: Message reporting', () => {
 
     expect(ownMessageReport.status).toBe(400);
   });
-});
+});

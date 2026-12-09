@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { post } from '../api'
 import { homeFor, useAuth } from '../auth'
-import { Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
+import { BackButton, Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
 
 // Forgot password page: asks for the email and sends a 6-digit reset code.
 export default function ForgotPassword() {
@@ -40,7 +40,8 @@ export default function ForgotPassword() {
   }
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-4 py-10">
+      <div><BackButton /></div>
       <Card className="w-full">
         <h1 className="text-2xl font-semibold">Forgot your password?</h1>
         <p className="mb-6 mt-1 text-sm text-muted">Enter your email and we will send you a code to reset it.</p>

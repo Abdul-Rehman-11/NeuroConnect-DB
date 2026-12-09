@@ -10,8 +10,4 @@ pg.types.setTypeParser(1114, (value: string) => new Date(value.replace(' ', 'T')
 export const pgPool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
 });
-// now() inside procedures and triggers must also be UTC (the migration sets this for the
-// database; this covers databases where that was not allowed).
-pgPool.on('connect', (client) => {
-  client.query("SET TIME ZONE 'UTC'").catch(() => {});
-});
+// now() inside procedures and triggers is UTC because the migration sets the database time zone to UTC.

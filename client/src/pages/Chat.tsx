@@ -188,7 +188,7 @@ function ChatRoom({ matchId }: { matchId: number }) {
   const isMentor = user?.role === 'mentor'
 
   return (
-    <Page title={partner ? `Chat with ${partner}` : 'Chat'}>
+    <Page title={partner ? `Chat with ${partner}` : 'Chat'} back={false}>
       <Link
         to={isMentor ? '/inbox' : '/connections'}
         className="mb-4 inline-block text-sm font-medium text-accent underline underline-offset-4"

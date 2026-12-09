@@ -98,7 +98,7 @@ export default function ModReportDetail() {
   const reviewed = report?.status === 'resolved' || report?.status === 'dismissed'
 
   return (
-    <Page title="Report details">
+    <Page title="Report details" back={false}>
       <div className="mb-4">
         <Link
           to="/moderation/reports"
@@ -249,4 +249,4 @@ export default function ModReportDetail() {
       )}
     </Page>
   )
-}
+}

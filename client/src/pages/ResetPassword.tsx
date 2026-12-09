@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { post } from '../api'
 import { homeFor, useAuth } from '../auth'
-import { Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
+import { BackButton, Button, Card, ErrorMessage, Input, Spinner } from '../components/ui'
 
 // Error text for each field of the form.
 type Errors = Partial<Record<'email' | 'code' | 'password' | 'confirm', string>>
@@ -61,7 +61,8 @@ export default function ResetPassword() {
   const type = show ? 'text' : 'password'
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10">
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col justify-center px-4 py-10">
+      <div><BackButton /></div>
       <Card className="w-full">
         <h1 className="text-2xl font-semibold">Reset your password</h1>
         <p className="mb-6 mt-1 text-sm text-muted">Enter the code we emailed you and choose a new password.</p>
