@@ -11,6 +11,10 @@
   --color-accent-soft: #e2eeed;
   --color-danger: #a3372f;
   --color-danger-soft: #f7e6e4;
+  --color-ok: #2f6b45;
+  --color-ok-soft: #e3f0e6;
+  --color-warn: #8a5a12;
+  --color-warn-soft: #f6ecd9;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 

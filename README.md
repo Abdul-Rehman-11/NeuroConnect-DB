@@ -5,6 +5,17 @@ NeuroConnect is a mobile-first web platform that connects neurodivergent adults 
 **Team:** The Outliers  
 **Stack:** React, Express, PostgreSQL
 
+## Database course (CS 341) version
+
+This repository is the CS 341 Database Systems copy of NeuroConnect. On top of the software engineering project it adds:
+
+- **Triggers, stored procedures, functions and views** in PostgreSQL (`server/prisma/migrations/20261209120000_*` and `20261209130000_*`), used directly by the API.
+- **Resource library**: browse and filter resources, save them to a toolkit, write resources and have them reviewed.
+- **Admin dashboard**, a public home page and a safety page.
+- `database/`: full DDL script, sample data, a script that tests every rule, and `docs/sql-queries.md` (every screen with its SQL and CRUD).
+
+Quick start with sample data: see [`database/README.md`](database/README.md).
+
 ## Project Scope
 
 NeuroConnect supports account management, mentor discovery, connections, and communication between mentees and mentors.
@@ -61,7 +72,7 @@ NeuroConnect/
 ### 2. Clone the Repository
 
 ```bash
-git clone https://github.com/SE-OutlierLabs/NeuroConnect
+git clone https://github.com/Abdul-Rehman-11/NeuroConnect-DB
 cd NeuroConnect
 ```
 

@@ -128,6 +128,7 @@ model MatchRequest {
   ender    User?     @relation("MatchEnder", fields: [ended_by], references: [user_id])
   messages Message[]
 
+  @@index([mentor_id, status], map: "idx_match_mentor_status")
   @@map("MATCH_REQUEST")
 }
 
@@ -143,6 +144,7 @@ model Message {
   sender  User         @relation(fields: [sender_id], references: [user_id])
   reports Report[]
 
+  @@index([match_id, sent_at], map: "idx_message_match_sent")
   @@map("MESSAGE")
 }
 
@@ -180,6 +182,7 @@ model Resource {
   reviewer User?           @relation("ResourceReviewer", fields: [reviewed_by], references: [user_id])
   saved_by SavedResource[]
 
+  @@index([status, category, energy_level, sensory_intensity], map: "idx_resource_filters")
   @@map("RESOURCE")
 }
 

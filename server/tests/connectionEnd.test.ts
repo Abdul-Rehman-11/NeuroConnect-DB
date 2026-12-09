@@ -130,9 +130,13 @@ describe('end connection API (S9)', () => {
     for (const userId of userIds) {
   await invalidateUserSessions(userId);
 }
-    await prisma.auditLog.deleteMany({
+    // AUDIT_LOG is append-only; the trigger allows clean-up only in a maintenance transaction.
+    await prisma.$transaction([
+      prisma.$executeRawUnsafe("SET LOCAL app.audit_maintenance = 'on'"),
+      prisma.auditLog.deleteMany({
       where: { actor_id: { in: userIds } },
-    });
+    }),
+    ]);
 
     await prisma.matchRequest.deleteMany({
       where: {

@@ -60,6 +60,10 @@ describe('S2: Moderation API', () => {
       'mentor'
     );
     senderId = sender.user_id;
+    // Matches can only be made with approved mentors (database trigger trg_match_request_check).
+    await prisma.mentorProfile.create({
+      data: { user_id: senderId, bio: 'Test mentor bio', expertise_summary: 'Testing', verification_status: 'approved' },
+    });
 
     const match = await prisma.matchRequest.create({
       data: {
@@ -116,9 +120,13 @@ describe('S2: Moderation API', () => {
 
   afterAll(async () => {
     if (moderatorId) {
-      await prisma.auditLog.deleteMany({
+      // AUDIT_LOG is append-only; the trigger allows clean-up only in a maintenance transaction.
+    await prisma.$transaction([
+      prisma.$executeRawUnsafe("SET LOCAL app.audit_maintenance = 'on'"),
+      prisma.auditLog.deleteMany({
         where: { actor_id: moderatorId },
-      });
+      }),
+    ]);
     }
 
     const reportIds = [firstReportId, secondReportId].filter(Boolean);

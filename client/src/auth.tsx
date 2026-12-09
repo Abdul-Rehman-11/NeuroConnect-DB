@@ -75,6 +75,6 @@ export function useAuth() {
 /** Where each role lands after login. */
 export function homeFor(role: Role): string {
   if (role === 'mentor') return '/inbox'
-  if (role === 'admin' || role === 'moderator') return '/admin/mentors'
+  if (role === 'admin' || role === 'moderator') return '/dashboard'
   return '/search'
 }

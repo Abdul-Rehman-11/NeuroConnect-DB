@@ -14,6 +14,7 @@ import reportRoutes from './routes/report.routes.js';
 import uploadRoutes from './routes/upload.routes.js';
 import profileRoutes from './routes/profile.routes.js';
 import prefsRoutes from './routes/prefs.routes.js';
+import resourceRoutes from './routes/resource.routes.js';
 const isProd = process.env.NODE_ENV === 'production';
 
 export function createApp(opts: { store?: session.Store } = {}) {
@@ -77,6 +78,7 @@ export function createApp(opts: { store?: session.Store } = {}) {
   app.use('/api/mentors', uploadRoutes);
   app.use('/api/profile', profileRoutes);
   app.use('/api/me', prefsRoutes);
+  app.use('/api/resources', resourceRoutes);
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });

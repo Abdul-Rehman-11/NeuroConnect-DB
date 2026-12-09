@@ -1,3 +1,4 @@
+import type React from 'react'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react'
 
 // Button with three looks: primary (main action), secondary and danger.
@@ -47,13 +48,88 @@ export function Spinner({ label = 'Loading...' }: { label?: string }) {
   return <p role="status" className="py-8 text-center text-muted">{label}</p>
 }
 
-/** Page wrapper: title + content. */
-export function Page({ title, children }: { title: string; children?: ReactNode }) {
+/** Page wrapper: title, optional one-line description and buttons on the right, then content. */
+export function Page({ title, subtitle, actions, wide, children }: {
+  title: string
+  subtitle?: ReactNode
+  actions?: ReactNode
+  wide?: boolean
+  children?: ReactNode
+}) {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-semibold">{title}</h1>
+    <main className={`mx-auto px-4 py-8 sm:py-10 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+          {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
       {children}
     </main>
+  )
+}
+
+/** Small rounded label. tone picks the colour. */
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'accent' | 'warn' | 'danger' | 'ok' }) {
+  const tones = {
+    neutral: 'border-line bg-white/70 text-muted',
+    accent: 'border-accent/20 bg-accent-soft text-accent',
+    ok: 'border-ok/20 bg-ok-soft text-ok',
+    warn: 'border-warn/25 bg-warn-soft text-warn',
+    danger: 'border-danger/20 bg-danger-soft text-danger',
+  }[tone]
+  return <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${tones}`}>{children}</span>
+}
+
+/** Toggle chip used for filters (aria-pressed tells screen readers whether it is on). */
+export function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-sm transition-colors ${active
+        ? 'border-accent bg-accent text-white'
+        : 'border-line bg-white/70 text-ink hover:border-accent/50'}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** One number with a label, for dashboards. */
+export function Stat({ label, value, hint, to }: { label: string; value: number | string; hint?: string; to?: string }) {
+  const body = (
+    <>
+      <p className="text-sm text-muted">{label}</p>
+      <p className="mt-1 text-3xl font-semibold tabular-nums text-ink">{value}</p>
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+    </>
+  )
+  return to
+    ? <a href={to} className="glass block rounded-2xl p-5 hover:border-accent/40">{body}</a>
+    : <div className="glass rounded-2xl p-5">{body}</div>
+}
+
+/** Friendly empty state. */
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-line bg-white/40 px-6 py-10 text-center">
+      <p className="font-medium">{title}</p>
+      {children && <div className="mt-1 text-sm text-muted">{children}</div>}
+    </div>
+  )
+}
+
+/** Labelled select box. */
+export function Select({ label, id, children, ...p }: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+  const selectId = id ?? `s-${label.replace(/\W+/g, '-').toLowerCase()}`
+  return (
+    <div className="mb-4">
+      <label htmlFor={selectId} className="mb-1.5 block text-sm font-medium">{label}</label>
+      <select id={selectId} {...p} className="field w-full rounded-xl px-3.5 py-2.5">{children}</select>
+    </div>
   )
 }
 

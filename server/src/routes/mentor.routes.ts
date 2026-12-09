@@ -1,14 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { logAudit } from '../lib/audit.js';
+import { sql, sqlOne, sendDbError } from '../lib/db.js';
 import { requireAuth, requireRoles, requireVerifiedEmail } from '../middleware/auth.js';
 
 const router = Router();
 
 // Matching rule (docs/matching-rules.md): a mentor can have at most 3 concurrently accepted mentees.
-const MAX_ACTIVE_MENTEES = 3;
+// The limit is enforced in the database (fn_active_mentee_count, sp_create_match_request, sp_respond_to_match).
 
 const applySchema = z.object({
   bio: z.string().trim().min(20, 'Bio must be at least 20 characters').max(2000),
@@ -101,180 +100,103 @@ router.post('/apply', requireAuth, requireVerifiedEmail, requireRoles('mentor'),
 });
 
 // GET /api/mentors?q=adhd&expertise=focus&available=true&sort=name&page=1&limit=20
-// (mentees search approved mentors)
+// (mentees search approved mentors). Reads the v_mentor_directory view.
 router.get('/', requireAuth, requireVerifiedEmail, requireRoles('mentee'), async (req, res) => {
   const parsed = searchSchema.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
   const { q, expertise, available, sort, page, limit } = parsed.data;
 
-  // Accepted mentees per mentor, only needed to filter or sort by availability.
-  // Mentors with no accepted mentees are not listed, so they count as 0.
-  const loads =
-    available || sort === 'availability'
-      ? await prisma.matchRequest.groupBy({
-          by: ['mentor_id'],
-          where: { status: 'accepted' },
-          _count: { _all: true },
-        })
-      : [];
-  const loadByMentor = new Map(loads.map((l) => [l.mentor_id, l._count._all]));
-  const fullMentorIds = loads.filter((l) => l._count._all >= MAX_ACTIVE_MENTEES).map((l) => l.mentor_id);
-
-  // Filtering happens in the query, so `total` counts only the matching mentors.
-  const where: Prisma.MentorProfileWhereInput = {
-    verification_status: 'approved',
-    user: { account_status: 'active' },
-    ...(expertise ? { expertise_summary: { contains: expertise, mode: 'insensitive' } } : {}),
-    ...(available ? { user_id: { notIn: fullMentorIds } } : {}),
-    ...(q
-      ? {
-          OR: [
-            { bio: { contains: q, mode: 'insensitive' } },
-            { expertise_summary: { contains: q, mode: 'insensitive' } },
-            { user: { display_name: { contains: q, mode: 'insensitive' } } },
-          ],
-        }
-      : {}),
-  };
-
-  const select = {
-    mentor_profile_id: true,
-    user_id: true,
-    bio: true,
-    expertise_summary: true,
-    user: { select: { user_id: true, display_name: true, communication_prefs: true } },
-  } satisfies Prisma.MentorProfileSelect;
-  const skip = (page - 1) * limit;
-
-  // The database cannot order by "accepted mentees only", so sort here and then cut out the page.
-  // Mentors with the same load stay in profile order.
-  if (sort === 'availability') {
-    const all = await prisma.mentorProfile.findMany({ where, select, orderBy: { mentor_profile_id: 'asc' } });
-    all.sort((a, b) => (loadByMentor.get(a.user_id) ?? 0) - (loadByMentor.get(b.user_id) ?? 0));
-    return res.json({ mentors: all.slice(skip, skip + limit), page, limit, total: all.length });
+  // Build the WHERE clause with numbered parameters (never string-concatenate user input).
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (expertise) {
+    params.push(`%${expertise}%`);
+    where.push(`expertise_summary ILIKE $${params.length}`);
   }
+  if (q) {
+    params.push(`%${q}%`);
+    where.push(`(bio ILIKE $${params.length} OR expertise_summary ILIKE $${params.length} OR display_name ILIKE $${params.length})`);
+  }
+  if (available) where.push('NOT is_full');
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-  // The second key keeps pages stable when two mentors share a name or a date.
-  // "Newest" means the newest account: profiles have no creation date of their own.
-  const orderBy: Prisma.MentorProfileOrderByWithRelationInput[] =
-    sort === 'name'
-      ? [{ user: { display_name: 'asc' } }, { mentor_profile_id: 'asc' }]
-      : sort === 'newest'
-        ? [{ user: { created_at: 'desc' } }, { mentor_profile_id: 'desc' }]
-        : [{ mentor_profile_id: 'asc' }];
+  const orderSql =
+    sort === 'availability'
+      ? 'active_mentees ASC, mentor_profile_id ASC'
+      : sort === 'name'
+        ? 'display_name ASC, mentor_profile_id ASC'
+        : sort === 'newest'
+          ? 'created_at DESC, mentor_profile_id DESC'
+          : 'mentor_profile_id ASC';
 
-  const [total, mentors] = await Promise.all([
-    prisma.mentorProfile.count({ where }),
-    prisma.mentorProfile.findMany({ where, select, orderBy, skip, take: limit }),
-  ]);
+  const countRow = await sqlOne<{ total: number }>(
+    `SELECT count(*)::int AS total FROM v_mentor_directory ${whereSql}`,
+    params
+  );
+  const rows = await sql(
+    `SELECT mentor_profile_id, user_id, display_name, communication_prefs, bio, expertise_summary, active_mentees, is_full
+       FROM v_mentor_directory ${whereSql}
+      ORDER BY ${orderSql}
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, (page - 1) * limit]
+  );
 
-  res.json({ mentors, page, limit, total });
+  // Same response shape the client already uses.
+  const mentors = rows.map((r) => ({
+    mentor_profile_id: r.mentor_profile_id,
+    user_id: r.user_id,
+    bio: r.bio,
+    expertise_summary: r.expertise_summary,
+    active_mentees: r.active_mentees,
+    is_full: r.is_full,
+    user: { user_id: r.user_id, display_name: r.display_name, communication_prefs: r.communication_prefs },
+  }));
+  res.json({ mentors, page, limit, total: countRow?.total ?? 0 });
 });
 
-// POST /api/mentors/connect  (mentees only)
+// POST /api/mentors/connect  (mentees only) -> stored procedure sp_create_match_request
 router.post('/connect', requireAuth, requireVerifiedEmail, requireRoles('mentee'), async (req, res) => {
   const parsed = connectSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const menteeId = req.session.userId!;
-  const { mentor_user_id } = parsed.data;
-
-  const mentorProfile = await prisma.mentorProfile.findUnique({
-    where: { user_id: mentor_user_id },
-    include: { user: { select: { account_status: true } } },
-  });
-
-  if (
-    !mentorProfile ||
-    mentorProfile.verification_status !== 'approved' ||
-    mentorProfile.user.account_status !== 'active'
-  ) {
-    return res.status(404).json({ error: 'Approved mentor not found' });
-  }
-
   try {
-    // Serializable: two simultaneous clicks cannot both pass the "no existing request" check.
-    const result = await prisma.$transaction(
-      async (tx) => {
-        const activeMenteeCount = await tx.matchRequest.count({
-          where: { mentor_id: mentor_user_id, status: 'accepted' },
-        });
-        if (activeMenteeCount >= MAX_ACTIVE_MENTEES) return { full: true } as const;
-
-        const existingMatch = await tx.matchRequest.findFirst({
-          where: {
-            mentee_id: menteeId,
-            mentor_id: mentor_user_id,
-            status: { in: ['pending', 'accepted'] },
-          },
-        });
-        if (existingMatch) return { duplicate: existingMatch.status } as const;
-
-        const match = await tx.matchRequest.create({
-          data: { mentee_id: menteeId, mentor_id: mentor_user_id, status: 'pending' },
-        });
-        return { match } as const;
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-    );
-
-    if ('full' in result) {
-      return res.status(409).json({ error: 'This mentor is at full capacity' });
-    }
-    if ('duplicate' in result) {
-      return res.status(409).json({ error: `You already have a ${result.duplicate} match with this mentor` });
-    }
-    res.status(201).json({ message: 'Mentorship request sent', match: result.match });
+    // The procedure locks the mentor's profile row, checks approval, capacity (3) and
+    // duplicates, then inserts the request, all inside one transaction.
+    const match = await sqlOne('SELECT * FROM sp_create_match_request($1, $2)', [
+      req.session.userId!,
+      parsed.data.mentor_user_id,
+    ]);
+    res.status(201).json({ message: 'Mentorship request sent', match });
   } catch (err) {
-    // P2034 = serialization conflict, i.e. a concurrent identical request won.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034') {
-      return res.status(409).json({ error: 'You already have a pending request with this mentor' });
-    }
+    if (sendDbError(res, err)) return;
     throw err;
   }
 });
 
 // GET /api/mentors/suggested  (mentees: approved, under-capacity mentors, least-loaded first)
 router.get('/suggested', requireAuth, requireVerifiedEmail, requireRoles('mentee'), async (req, res) => {
-  const menteeId = req.session.userId!;
-
-  const existingMatches = await prisma.matchRequest.findMany({
-    where: { mentee_id: menteeId, status: { in: ['pending', 'accepted'] } },
-    select: { mentor_id: true },
-  });
-  const excludedIds = existingMatches.map((m) => m.mentor_id);
-
-  const mentors = await prisma.mentorProfile.findMany({
-    where: {
-      verification_status: 'approved',
-      user: { account_status: 'active' },
-      user_id: { notIn: excludedIds },
-    },
-    select: {
-      mentor_profile_id: true,
-      user_id: true,
-      bio: true,
-      expertise_summary: true,
-      user: { select: { display_name: true, communication_prefs: true } },
-    },
-  });
-
-  const ranked = await Promise.all(
-    mentors.map(async (m) => {
-      const activeCount = await prisma.matchRequest.count({
-        where: { mentor_id: m.user_id, status: 'accepted' },
-      });
-      if (activeCount >= MAX_ACTIVE_MENTEES) return null; // at capacity, don't suggest
-      const reason = activeCount === 0 ? 'available' : 'low current mentee load';
-      return { ...m, active_mentee_count: activeCount, reason };
-    })
+  const rows = await sql(
+    `SELECT d.mentor_profile_id, d.user_id, d.bio, d.expertise_summary, d.display_name,
+            d.communication_prefs, d.active_mentees
+       FROM v_mentor_directory d
+      WHERE NOT d.is_full
+        AND d.user_id NOT IN (SELECT mentor_id FROM "MATCH_REQUEST"
+                               WHERE mentee_id = $1 AND status IN ('pending', 'accepted'))
+      ORDER BY d.active_mentees ASC, d.mentor_profile_id ASC`,
+    [req.session.userId!]
   );
 
-  const available = ranked.filter((r) => r !== null);
-  available.sort((a, b) => a.active_mentee_count - b.active_mentee_count);
-
-  res.json({ suggested: available });
+  const suggested = rows.map((r) => ({
+    mentor_profile_id: r.mentor_profile_id,
+    user_id: r.user_id,
+    bio: r.bio,
+    expertise_summary: r.expertise_summary,
+    user: { display_name: r.display_name, communication_prefs: r.communication_prefs },
+    active_mentee_count: r.active_mentees,
+    reason: r.active_mentees === 0 ? 'available' : 'low current mentee load',
+  }));
+  res.json({ suggested });
 });
 
 // GET /api/mentors/connections
@@ -298,6 +220,7 @@ router.get('/connections', requireAuth, requireVerifiedEmail, async (req, res) =
 });
 
 // PATCH /api/mentors/connections/:matchId/respond  (the requested mentor only)
+// -> stored procedure sp_respond_to_match (row lock, still-pending check, capacity check).
 router.patch(
   '/connections/:matchId/respond',
   requireAuth,
@@ -310,97 +233,33 @@ router.patch(
     const parsed = respondSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-    const mentorId = req.session.userId!;
-
-    const profile = await prisma.mentorProfile.findUnique({ where: { user_id: mentorId } });
-    if (!profile || profile.verification_status !== 'approved') {
-      return res.status(403).json({ error: 'Your mentor profile has not been approved' });
+    try {
+      const match = await sqlOne('SELECT * FROM sp_respond_to_match($1, $2, $3::"MatchStatus")', [
+        matchId.data,
+        req.session.userId!,
+        parsed.data.decision,
+      ]);
+      res.json({ message: `Match request ${parsed.data.decision}`, match });
+    } catch (err) {
+      if (sendDbError(res, err)) return;
+      throw err;
     }
-
-    const match = await prisma.matchRequest.findUnique({ where: { match_id: matchId.data } });
-    if (!match || match.mentor_id !== mentorId) {
-      return res.status(404).json({ error: 'Match request not found' });
-    }
-
-    // Atomic: only succeeds if the request is STILL pending (no double responses).
-    const result = await prisma.matchRequest.updateMany({
-      where: { match_id: matchId.data, mentor_id: mentorId, status: 'pending' },
-      data: { status: parsed.data.decision, responded_at: new Date() },
-    });
-    if (result.count === 0) {
-      return res.status(409).json({ error: 'This request has already been answered' });
-    }
-
-    const updated = await prisma.matchRequest.findUnique({ where: { match_id: matchId.data } });
-    res.json({ message: `Match request ${parsed.data.decision}`, match: updated });
   }
 );
 // PATCH /api/mentors/connections/:matchId/end
-router.patch(
-  '/connections/:matchId/end',
-  requireAuth,
-  requireVerifiedEmail,
-  async (req, res) => {
-    const matchId = idParam.safeParse(req.params.matchId);
-    if (!matchId.success) {
-      return res.status(400).json({ error: 'Invalid match ID' });
-    }
+// -> stored procedure sp_end_match (also writes the audit entry in the same transaction).
+router.patch('/connections/:matchId/end', requireAuth, requireVerifiedEmail, async (req, res) => {
+  const matchId = idParam.safeParse(req.params.matchId);
+  if (!matchId.success) return res.status(400).json({ error: 'Invalid match ID' });
 
-    const userId = req.session.userId!;
-
-    const match = await prisma.matchRequest.findFirst({
-      where: {
-        match_id: matchId.data,
-        OR: [{ mentee_id: userId }, { mentor_id: userId }],
-      },
-    });
-
-    if (!match) {
-      return res.status(404).json({ error: 'Connection not found' });
-    }
-
-    const ended = await prisma.$transaction(async (tx) => {
-      const result = await tx.matchRequest.updateMany({
-        where: {
-          match_id: matchId.data,
-          status: 'accepted',
-          OR: [{ mentee_id: userId }, { mentor_id: userId }],
-        },
-        data: {
-          status: 'ended',
-          ended_at: new Date(),
-          ended_by: userId,
-        },
-      });
-
-      if (result.count === 0) return false;
-
-      await logAudit(
-        {
-          actorId: userId,
-          action: 'connection_ended',
-          targetTable: 'MATCH_REQUEST',
-          targetId: matchId.data,
-        },
-        tx
-      );
-
-      return true;
-    });
-
-    if (!ended) {
-      return res.status(409).json({
-        error: 'This connection is not active or has already ended',
-      });
-    }
-
-    const updated = await prisma.matchRequest.findUnique({
-      where: { match_id: matchId.data },
-    });
-
-    return res.json({ message: 'Connection ended', match: updated });
+  try {
+    const match = await sqlOne('SELECT * FROM sp_end_match($1, $2)', [matchId.data, req.session.userId!]);
+    return res.json({ message: 'Connection ended', match });
+  } catch (err) {
+    if (sendDbError(res, err)) return;
+    throw err;
   }
-);
+});
 
 // DELETE /api/mentors/connections/:matchId  (a mentee takes back their own pending request)
 router.delete(

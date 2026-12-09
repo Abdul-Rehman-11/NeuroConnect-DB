@@ -69,3 +69,4 @@ export async function upload<T = any>(path: string, file: File): Promise<T> {
 export const get = <T = any>(path: string) => api<T>(path)
 export const post = <T = any>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body: body ?? {} })
 export const patch = <T = any>(path: string, body?: unknown) => api<T>(path, { method: 'PATCH', body: body ?? {} })
+export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' })

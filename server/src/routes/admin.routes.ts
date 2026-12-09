@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireRoles, requireVerifiedEmail } from '../middleware/auth.js';
-import { logAudit } from '../lib/audit.js';
+import { sqlOne, sendDbError } from '../lib/db.js';
 
 const router = Router();
 
@@ -54,54 +54,25 @@ router.patch('/mentors/:profileId/review', async (req, res) => {
   const parsed = reviewSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
-  const reviewerId = req.session.userId!;
-  const { decision, reason } = parsed.data;
-
-  const existing = await prisma.mentorProfile.findUnique({
-    where: { mentor_profile_id: profileId.data },
-  });
-  if (!existing) return res.status(404).json({ error: 'Mentor profile not found' });
-
-  // Nobody approves their own application.
-  if (existing.user_id === reviewerId) {
-    return res.status(403).json({ error: 'You cannot review your own application' });
-  }
-
-  // The decision and its audit entry commit together or not at all. The
-  // "still pending" condition makes a decision final (no flipping, no double review).
-  // The mentor role is assigned at registration; approval only changes verification_status.
-  const updatedProfile = await prisma.$transaction(async (tx) => {
-    const result = await tx.mentorProfile.updateMany({
-      where: { mentor_profile_id: profileId.data, verification_status: 'pending' },
-      data: {
-        verification_status: decision,
-        reviewed_by: reviewerId,
-        reviewed_at: new Date(),
-        review_reason: reason ?? null,
-      },
-    });
-    if (result.count === 0) return null;
-
-    await logAudit(
-      {
-        actorId: reviewerId,
-        action: `mentor_application_${decision}`,
-        targetTable: 'MENTOR_PROFILE',
-        targetId: profileId.data,
-      },
-      tx
+  // Stored procedure sp_review_mentor: locks the row, refuses self-review and double review,
+  // updates the profile and writes the audit entry in one transaction.
+  try {
+    const profile = await sqlOne(
+      'SELECT * FROM sp_review_mentor($1, $2, $3::"VerificationStatus", $4)',
+      [profileId.data, req.session.userId!, parsed.data.decision, parsed.data.reason ?? null]
     );
-
-    return tx.mentorProfile.findUnique({ where: { mentor_profile_id: profileId.data } });
-  });
-
-  if (!updatedProfile) {
-    return res.status(409).json({
-      error: `This application has already been ${existing.verification_status === 'pending' ? 'reviewed' : existing.verification_status}`,
-    });
+    res.json({ message: `Mentor application ${parsed.data.decision}`, profile });
+  } catch (err) {
+    if (sendDbError(res, err)) return;
+    throw err;
   }
+});
 
-  res.json({ message: `Mentor application ${decision}`, profile: updatedProfile });
+// GET /api/admin/stats  -> one row from the v_platform_stats view
+router.get('/stats', async (_req, res) => {
+  const stats = await sqlOne('SELECT * FROM v_platform_stats');
+  // count(*) comes back as a string (bigint); turn every value into a number.
+  res.json({ stats: Object.fromEntries(Object.entries(stats ?? {}).map(([k, v]) => [k, Number(v)])) });
 });
 
 // GET /api/admin/audit-logs  (admins only)

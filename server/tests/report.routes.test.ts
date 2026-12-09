@@ -48,6 +48,10 @@ describe('S15: Message reporting', () => {
       'S15 Test Mentor'
     );
     mentorId = mentor.user_id;
+    // Matches can only be made with approved mentors (database trigger trg_match_request_check).
+    await prisma.mentorProfile.create({
+      data: { user_id: mentorId, bio: 'Test mentor bio', expertise_summary: 'Testing', verification_status: 'approved' },
+    });
 
     const outsider = await createTestUser(
       `s15-outsider-${suffix}@example.com`,

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { logAudit } from '../lib/audit.js';
+import { sql, sqlOne, sendDbError } from '../lib/db.js';
 import { invalidateUserSessions } from '../lib/sessions.js';
 import {
   requireAuth,
@@ -309,71 +310,20 @@ router.patch(
       });
     }
 
-    const moderatorId = req.session.userId!;
     const decision = parsed.data.action === 'resolve' ? 'resolved' : 'dismissed';
 
+    // Stored procedure sp_review_report: row lock, "still open" check, update and audit entry.
     try {
-      const result = await prisma.$transaction(async (tx) => {
-        const updated = await tx.report.updateMany({
-          where: {
-            report_id: reportId.data,
-            status: {
-              in: ['open', 'under_review'],
-            },
-          },
-          data: {
-            status: decision,
-            assigned_moderator_id: moderatorId,
-            resolved_at: new Date(),
-          },
-        });
-
-        if (updated.count === 0) {
-          return null;
-        }
-
-        await logAudit(
-          {
-            actorId: moderatorId,
-            action: `report_${decision}`,
-            targetTable: 'REPORT',
-            targetId: reportId.data,
-          },
-          tx
-        );
-
-        return tx.report.findUnique({
-          where: {
-            report_id: reportId.data,
-          },
-        });
-      });
-
-      if (!result) {
-        const existingReport = await prisma.report.findUnique({
-          where: { report_id: reportId.data },
-          select: { report_id: true },
-        });
-
-        if (!existingReport) {
-          return res.status(404).json({ error: 'Report not found' });
-        }
-
-        return res.status(409).json({
-          error: 'This report has already been reviewed',
-        });
-      }
-
-      return res.status(200).json({
-        message: `Report ${decision} successfully`,
-        report: result,
-      });
-    } catch (error) {
-      console.error('Failed to review report:', error);
-
-      return res.status(500).json({
-        error: 'Failed to review report',
-      });
+      const report = await sqlOne('SELECT * FROM sp_review_report($1, $2, $3::"ReportStatus")', [
+        reportId.data,
+        req.session.userId!,
+        decision,
+      ]);
+      return res.status(200).json({ message: `Report ${decision} successfully`, report });
+    } catch (err) {
+      if (sendDbError(res, err)) return;
+      console.error('Failed to review report:', err);
+      return res.status(500).json({ error: 'Failed to review report' });
     }
   }
 );
@@ -394,76 +344,14 @@ router.post(
       return res.status(400).json({ error: 'Invalid message ID' });
     }
 
-    const moderatorId = req.session.userId!;
-
+    // Stored procedure sp_hide_message: only reported messages, never twice, audit entry included.
     try {
-      const result = await prisma.$transaction(async (tx) => {
-        const message = await tx.message.findUnique({
-          where: { message_id: messageId.data },
-          select: {
-            message_id: true,
-            is_hidden: true,
-          },
-        });
-
-        if (!message) {
-          return { type: 'not_found' as const };
-        }
-
-        if (message.is_hidden) {
-          return { type: 'already_hidden' as const };
-        }
-
-        const report = await tx.report.findFirst({
-          where: { message_id: messageId.data },
-          select: { report_id: true },
-        });
-
-        if (!report) {
-          return { type: 'not_reported' as const };
-        }
-
-        await tx.message.update({
-          where: { message_id: messageId.data },
-          data: { is_hidden: true },
-        });
-
-        await logAudit(
-          {
-            actorId: moderatorId,
-            action: 'message_hidden',
-            targetTable: 'MESSAGE',
-            targetId: messageId.data,
-          },
-          tx
-        );
-
-        return { type: 'hidden' as const };
-      });
-
-      if (result.type === 'not_found') {
-        return res.status(404).json({ error: 'Message not found' });
-      }
-
-      if (result.type === 'already_hidden') {
-        return res.status(409).json({ error: 'Message is already hidden' });
-      }
-
-      if (result.type === 'not_reported') {
-        return res.status(400).json({
-          error: 'Only reported messages can be hidden',
-        });
-      }
-
-      return res.status(200).json({
-        message: 'Message hidden successfully',
-      });
-    } catch (error) {
-      console.error('Failed to hide message:', error);
-
-      return res.status(500).json({
-        error: 'Failed to hide message',
-      });
+      await sql('SELECT sp_hide_message($1, $2)', [messageId.data, req.session.userId!]);
+      return res.status(200).json({ message: 'Message hidden successfully' });
+    } catch (err) {
+      if (sendDbError(res, err)) return;
+      console.error('Failed to hide message:', err);
+      return res.status(500).json({ error: 'Failed to hide message' });
     }
   }
 );
@@ -570,4 +458,4 @@ router.post(
   }
 );
 
-export default router;
+export default router;

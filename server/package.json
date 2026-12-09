@@ -10,7 +10,8 @@
     "start": "node dist/index.js",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "db:sample": "tsx scripts/load-sample.ts"
   },
   "keywords": [],
   "author": "",

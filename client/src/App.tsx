@@ -1,8 +1,7 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { AuthProvider, homeFor, useAuth } from './auth'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from './auth'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
-import { Spinner } from './components/ui'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import VerifyOtp from './pages/VerifyOtp'
@@ -22,13 +21,13 @@ import NotAllowed from './pages/NotAllowed'
 import NotFound from './pages/NotFound'
 import Profile from './pages/Profile'
 import Chat from './pages/Chat'
+import Landing from './pages/Landing'
+import Safety from './pages/Safety'
+import Resources from './pages/Resources'
+import MyResources from './pages/MyResources'
+import ResourceReview from './pages/ResourceReview'
+import Dashboard from './pages/Dashboard'
 
-
-function Home() {
-  const { user, loading } = useAuth()
-  if (loading) return <Spinner />
-  return <Navigate to={user ? homeFor(user.role) : '/login'} replace />
-}
 
 export default function App() {
   return (
@@ -36,7 +35,8 @@ export default function App() {
       <AuthProvider>
         <Routes>
           <Route element={<Layout />}>
-            <Route path="/" element={<Home />} />
+            <Route path="/" element={<Landing />} />
+            <Route path="/safety" element={<Safety />} />
 
             {/* Public */}
             <Route path="/login" element={<Login />} />
@@ -48,6 +48,12 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/profile" element={<Profile />} />
               <Route path="/settings/communication" element={<CommPrefs />} />
+              <Route path="/resources" element={<Resources />} />
+            </Route>
+
+            {/* Resource authors */}
+            <Route element={<ProtectedRoute roles={['mentor', 'moderator', 'admin']} />}>
+              <Route path="/resources/mine" element={<MyResources />} />
             </Route>
 
             {/* Mentee */}
@@ -77,6 +83,8 @@ export default function App() {
             <Route element={<ProtectedRoute roles={['moderator', 'admin']} />}>
               <Route path="/moderation/reports" element={<ModReports />} />
               <Route path="/moderation/reports/:id" element={<ModReportDetail />} />
+              <Route path="/moderation/resources" element={<ResourceReview />} />
+              <Route path="/dashboard" element={<Dashboard />} />
             </Route>
 
             {/* Admin only */}

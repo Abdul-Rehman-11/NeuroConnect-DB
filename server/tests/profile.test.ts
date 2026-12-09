@@ -73,9 +73,13 @@ describe('profile and change-password API (S16)', () => {
     await invalidateUserSessions(menteeId);
     await invalidateUserSessions(passwordUserId);
 
-    await prisma.auditLog.deleteMany({
+    // AUDIT_LOG is append-only; the trigger allows clean-up only in a maintenance transaction.
+    await prisma.$transaction([
+      prisma.$executeRawUnsafe("SET LOCAL app.audit_maintenance = 'on'"),
+      prisma.auditLog.deleteMany({
       where: { actor_id: { in: userIds } },
-    });
+    }),
+    ]);
 
     await prisma.mentorProfile.deleteMany({
       where: { user_id: mentorId },
