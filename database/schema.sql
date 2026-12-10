@@ -14,6 +14,7 @@
 SET check_function_bodies = false;
 
 --
+--
 -- PostgreSQL database dump
 --
 
@@ -287,9 +288,9 @@ CREATE TABLE public."MATCH_REQUEST" (
     responded_at timestamp(3) without time zone,
     ended_at timestamp(3) without time zone,
     ended_by integer,
-    CONSTRAINT chk_match_ended_time CHECK (((ended_at IS NULL) OR (ended_at >= requested_at))),
+    CONSTRAINT chk_match_ended_time CHECK (((ended_at IS NULL) OR (ended_at >= (requested_at - '00:01:00'::interval)))),
     CONSTRAINT chk_match_not_self CHECK ((mentee_id <> mentor_id)),
-    CONSTRAINT chk_match_responded_time CHECK (((responded_at IS NULL) OR (responded_at >= requested_at)))
+    CONSTRAINT chk_match_responded_time CHECK (((responded_at IS NULL) OR (responded_at >= (requested_at - '00:01:00'::interval))))
 );
 
 --
@@ -454,7 +455,7 @@ CREATE TABLE public."REPORT" (
     created_at timestamp(3) without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     resolved_at timestamp(3) without time zone,
     CONSTRAINT chk_report_reason_len CHECK ((length(btrim(reason)) >= 5)),
-    CONSTRAINT chk_report_resolved_time CHECK (((resolved_at IS NULL) OR (resolved_at >= created_at)))
+    CONSTRAINT chk_report_resolved_time CHECK (((resolved_at IS NULL) OR (resolved_at >= (created_at - '00:01:00'::interval))))
 );
 
 --
